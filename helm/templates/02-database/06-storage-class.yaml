@@ -3,5 +3,8 @@ kind: StorageClass
 metadata:
   name: {{ .Values.storageClass.name }}
 provisioner: {{ .Values.storageClass.provisioner }}
+parameters:
+  type: gp3
+  fsType: ext4
 reclaimPolicy: {{ .Values.storageClass.reclaimPolicy }}
 volumeBindingMode: {{ .Values.storageClass.volumeBindingMode }}

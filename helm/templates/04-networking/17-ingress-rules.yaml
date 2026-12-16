@@ -1,24 +1,25 @@
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: {{.Values.ingressresource.name}}
+  name: {{ .Values.ingressresource.name }}
   annotations:
-    nginx.ingress.kubernetes.io/proxy-body-size: "64M"
-    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/certificate-arn: "{{ .Values.ingressresource.certificateArn }}"
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/healthcheck-path: "/"
+    alb.ingress.kubernetes.io/success-codes: "200-399"
 spec:
-  ingressClassName: nginx
-  tls:
-  - hosts:
-    - {{ .Values.nginx.serverName }}
-    secretName: {{ .Values.tls.secretName }}
+  ingressClassName: alb
   rules:
-  - host: {{ .Values.nginx.serverName }}
-    http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: {{ .Values.frontendService.name }}
-            port:
-              number: {{ .Values.frontendService.port }}
+    - host: {{ .Values.nginx.serverName }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ .Values.frontendService.name }}
+                port:
+                  number: {{ .Values.frontendService.port }}

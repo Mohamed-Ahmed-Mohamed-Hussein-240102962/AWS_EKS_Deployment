@@ -1,16 +1,23 @@
-name: Continuous Deployment
+name: Continuous Deployment to AWS EKS
 
 on:
   push:
     branches:
       - main
   workflow_dispatch:
-  release:
-    types: [created, published]
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: us-east-1
+  ECR_REPOSITORY: laravel-portfolio
+  EKS_CLUSTER_NAME: laravel-eks-cluster
+  IAM_ROLE_ARN: arn:aws:iam::795346864891:role/GitHubActions
 
 jobs:
   test:
-  
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -22,7 +29,7 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.2'
+          php-version: '8.3'
 
       - name: Cache Vendor Folder
         uses: actions/cache@v4
@@ -31,7 +38,6 @@ jobs:
           path: vendor
           key: ${{ runner.os }}-composer-${{ hashFiles('**/composer.lock') }}
 
-
       - name: Install Dependencies
         if: steps.cache-vendor.outputs.cache-hit != 'true'
         run: composer install --no-interaction --prefer-dist --optimize-autoloader
@@ -39,36 +45,43 @@ jobs:
       - name: Run Tests
         run: php artisan test
 
-  deploying:
+  deploy:
     needs: test
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: self-hosted
+    runs-on: ubuntu-latest
     steps:
-      - name: image stack
-        uses: Mohamed-Ahmed-Mohamed-Hussein-240102962/standalone/doc@main
-        id: build-image
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
         with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
-          image: moopsdev/laravel-ci-cd
+          role-to-assume: ${{ env.IAM_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
 
-      - name: Install kubectl
-        uses: azure/setup-kubectl@v4
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Install helm
-        uses: azure/setup-helm@v4
-
-      - name: Putting the kubeconfig
+      - name: Build, Tag, and Push Image to Amazon ECR
+        id: build-image
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
         run: |
-          mkdir -p ~/.kube
-          echo "${{ secrets.KUBE_CONFIG }}" > ~/.kube/config
-          kubectl version 
+          docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG -t $ECR_REGISTRY/$ECR_REPOSITORY:latest .
+          docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
+          docker push $ECR_REGISTRY/$ECR_REPOSITORY:latest
+          echo "image=$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" >> $GITHUB_OUTPUT
+
+      - name: Update kubeconfig for EKS
+        run: |
+          aws eks update-kubeconfig --region ${{ env.AWS_REGION }} --name ${{ env.EKS_CLUSTER_NAME }}
           kubectl get nodes
 
-      - name: applying edit
+      - name: Deploy with Helm
         run: |
           helm upgrade --install web ./helm \
             --namespace production \
             --create-namespace \
-            --force-conflicts \
-            --set backend.image=moopsdev/laravel-ci-cd:${{ steps.build-image.outputs.image_tag }}
+            --set backend.image=${{ steps.build-image.outputs.image }} \
+            --wait --timeout 5m
