@@ -14,7 +14,7 @@ env:
   AWS_REGION: us-east-1
   ECR_REPOSITORY: laravel-portfolio
   EKS_CLUSTER_NAME: laravel-eks-cluster
-  IAM_ROLE_ARN: arn:aws:iam::795346864891:role/GitHubActions
+  IAM_ROLE_ARN: arn:aws:iam::795346864891:role/github
 
 jobs:
   test:
